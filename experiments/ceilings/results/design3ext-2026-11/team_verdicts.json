@@ -1,0 +1,120 @@
+{
+  "tests": [
+    {
+      "model": "openai/openai/gpt-4o-mini",
+      "arm": "L",
+      "ref": "max:3",
+      "n": 300,
+      "team_acc": 0.5,
+      "ref_acc": 0.5833333333333334,
+      "diff": -0.08333333333333337,
+      "ci95": [
+        -0.1525856363758618,
+        -0.012776414749571433
+      ],
+      "matched": true,
+      "cost_gap": 0.006828546477779751,
+      "realized_cost_gap": -0.03832584548030926,
+      "p_superiority": 0.9920677515877968,
+      "p_not_better": 9.453899132597126e-05,
+      "p_tost": 1.0,
+      "p_superiority_holm": 1.0,
+      "p_not_better_holm": 0.00028361697397791377,
+      "p_tost_holm": 1.0
+    },
+    {
+      "model": "openai/openai/gpt-4o-mini",
+      "arm": "W",
+      "ref": "max:5",
+      "n": 300,
+      "team_acc": 0.6433333333333333,
+      "ref_acc": 0.6766666666666666,
+      "diff": -0.033333333333333326,
+      "ci95": [
+        -0.09232241937150192,
+        0.02600376577938978
+      ],
+      "matched": true,
+      "cost_gap": 0.05788096710667623,
+      "realized_cost_gap": -0.023823253135622724,
+      "p_superiority": 0.8878777358469591,
+      "p_not_better": 0.0028884448838203684,
+      "p_tost": 0.2909683453106554,
+      "p_superiority_holm": 1.0,
+      "p_not_better_holm": 0.0028884448838203684,
+      "p_tost_holm": 0.8729050359319662
+    },
+    {
+      "model": "openai/openai/gpt-4o-mini",
+      "arm": "R",
+      "ref": "max:2.2",
+      "n": 300,
+      "team_acc": 0.5166666666666667,
+      "ref_acc": 0.5833333333333334,
+      "diff": -0.06666666666666665,
+      "ci95": [
+        -0.13354123311639976,
+        0.001207186658571488
+      ],
+      "matched": true,
+      "cost_gap": 0.06987060591217054,
+      "realized_cost_gap": -0.04372202441953432,
+      "p_superiority": 0.9785963896003872,
+      "p_not_better": 0.0003467772764892689,
+      "p_tost": 1.0,
+      "p_superiority_holm": 1.0,
+      "p_not_better_holm": 0.0006935545529785378,
+      "p_tost_holm": 1.0
+    }
+  ],
+  "H5a": {
+    "verdict": "inconclusive",
+    "per_model": {
+      "openai/openai/gpt-4o-mini": "supported"
+    }
+  },
+  "H5b": {
+    "verdict": "inconclusive",
+    "per_model": {
+      "openai/openai/gpt-4o-mini": "inconclusive"
+    }
+  },
+  "alpha": 0.05,
+  "margin": 0.05,
+  "min_models": 2,
+  "H5c": {
+    "cells": [
+      {
+        "model": "openai/openai/gpt-4o-mini",
+        "arm": "L",
+        "texts": 624,
+        "coverage": 0.9246794871794872,
+        "claim_accuracy": 0.6845110635260528,
+        "wrong_target_texts": 104,
+        "accepted_share": 0.6346153846153846,
+        "deficit": 0.08333333333333337
+      },
+      {
+        "model": "openai/openai/gpt-4o-mini",
+        "arm": "R",
+        "texts": 600,
+        "coverage": 0.9216666666666666,
+        "claim_accuracy": 0.5761316872427984,
+        "wrong_target_texts": 234,
+        "accepted_share": 0.3504273504273504,
+        "deficit": 0.06666666666666665
+      },
+      {
+        "model": "openai/openai/gpt-4o-mini",
+        "arm": "W",
+        "texts": 381,
+        "coverage": 0.94750656167979,
+        "claim_accuracy": 0.592,
+        "wrong_target_texts": 149,
+        "accepted_share": 0.37583892617449666,
+        "deficit": 0.033333333333333326
+      }
+    ],
+    "spearman": null
+  }
+}

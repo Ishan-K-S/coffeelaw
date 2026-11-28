@@ -1,0 +1,1 @@
+chosen d: 6 (tried: 12 9 6; accuracy 0.27, 0.30, 0.54; n = 100 each; rule 0.35-0.85, prereg/DESIGN3_PLAN.md)
