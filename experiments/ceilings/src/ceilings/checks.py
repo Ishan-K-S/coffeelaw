@@ -41,6 +41,8 @@ QUALITY_THRESHOLDS = {
     # arm design 3 teams
     "forced_answer": 0.10,
     "action_invalid": 0.10,
+    # the long-context follow-up: own-view runs where some part of the rota was never read
+    "parts_unread": 0.10,
 }
 MATCHING_ARM = {"info": "E", "reason": "K", "comm_parity": "M", "comm_ip": "M"}
 ALLOWED_CHANGES = {
@@ -179,6 +181,12 @@ def _team_calls(step: dict) -> list[dict]:
     return step.get("calls") or ([step["call"]] if step.get("call") else [])
 
 
+# The first words of each role's text in a team agent's first prompt (ceilings.teams), which
+# follow the evidence block.
+_ROLE_START = {"lead": "You lead a team.", "worker": "You are a worker.",
+               "peer": "You are one of "}
+
+
 def _check_team_transcript(t: dict, inst: TaskInstance | None, problems: dict,
                            rates: dict) -> None:
     """Arm design 3 (ceilings.teams): every agent holds every fact, no agent sees another's
@@ -187,6 +195,46 @@ def _check_team_transcript(t: dict, inst: TaskInstance | None, problems: dict,
     key = (t["model_id"], t["family"], cfg["arm_id"])
     if inst is None:
         problems["instance_available"].append(f"{rid[:12]}: instance {t['instance_id'][:12]}")
+    elif cfg.get("view", "all") == "own":
+        # The long-context follow-up (prereg/design3long/PLAN.md): a worker or peer is shown its
+        # own part of the rota, all of it and nothing of any other part; the lead none of it. The
+        # lead's brief is part of a worker's first prompt and may quote other parts (that is the
+        # team communicating, not the harness showing them), so briefs are taken out first.
+        parts = [[ln for ln in p.splitlines()[1:] if ln.strip()]
+                 for p in inst.payload.get("parts", [])]
+        briefs: dict[str, list[str]] = defaultdict(list)
+        for s in steps:
+            if s["step"] == "deliver" and s["kind"] == "brief":
+                for to in s["to"]:
+                    briefs[to].append(s["text"])
+        if not parts:
+            problems["facts_in_view"].append(f"{rid[:12]}: own view on an unpadded instance")
+        for s in steps:
+            if s["step"] != "start" or not parts:
+                continue
+            text = _prompt_text({"prompt": s["prompt"]})
+            # Own part lines must be in the evidence block, before the role text; the role text
+            # (with any brief, taken out exactly) may hold no line of any part.
+            cut = text.find(_ROLE_START.get(s["role"], "\0"))
+            head, tail = (text, "") if cut < 0 else (text[:cut], text[cut:])
+            for b in briefs[s["agent"]]:
+                if b:
+                    tail = tail.replace(b, "")
+            text = head + tail
+            k = s.get("part")
+            want = -1 if s["role"] == "lead" else k
+            if want is None or (s["role"] == "lead" and k != -1):
+                problems["facts_in_view"].append(f"{rid[:12]} agent {s['agent']}: no part set")
+                continue
+            for j, lines in enumerate(parts):
+                shown = sum(ln in text for ln in lines)
+                if j == want and shown != len(lines):
+                    problems["facts_in_view"].append(
+                        f"{rid[:12]} agent {s['agent']}: {len(lines) - shown} of {len(lines)} "
+                        f"lines of its part {j + 1} missing")
+                elif j != want and shown:
+                    problems["facts_in_view"].append(
+                        f"{rid[:12]} agent {s['agent']}: {shown} lines of part {j + 1} shown")
     else:
         facts = [ln for ln in inst.shared_evidence.splitlines() if ln.strip()]
         for s in steps:
@@ -251,6 +299,10 @@ def _check_team_transcript(t: dict, inst: TaskInstance | None, problems: dict,
         rates["refused"][key].append(bool(s["refusal"]))
         rates["invalid_model"][key].append(not s.get("valid", True))
     rates["forced_answer"][key].append(any(s["forced"] for s in answers))
+    if cfg.get("view", "all") == "own":
+        read = {s.get("part") for s in steps if s["step"] == "start" and s.get("part", -1) >= 0}
+        expected = len(inst.payload.get("parts") or []) if inst else 3
+        rates["parts_unread"][key].append(len(read) < expected)
     if cfg["arm_id"] == "L":
         reports = sum(s["step"] == "deliver" and s["kind"] == "report" for s in steps)
         briefs = sum(s["step"] == "deliver" and s["kind"] == "brief" for s in steps)
@@ -316,6 +368,7 @@ def run_checks(root: Path | str, records: list[dict], delta: str = "medium") -> 
                                                  "message_budget", "arm_changes_one_resource",
                                                  "step_counts", "ledger_totals",
                                                  "instance_available", "facts_in_every_prompt",
+                                                 "facts_in_view",
                                                  "reasoning_hidden", "team_caps",
                                                  "lead_used_workers")}
     rates: dict = {k: defaultdict(list) for k in QUALITY_THRESHOLDS}

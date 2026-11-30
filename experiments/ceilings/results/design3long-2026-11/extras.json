@@ -1,0 +1,15 @@
+{
+  "spearman_12_cells": {
+    "rho": null,
+    "p": null,
+    "cells": 2
+  },
+  "accepted_share": {
+    "gpt-4o-mini L": 0.8554216867469879,
+    "gpt-4o-mini W": 0.908256880733945
+  },
+  "claim_accuracy": {
+    "gpt-4o-mini L": 0.5649913344887348,
+    "gpt-4o-mini W": 0.3230452674897119
+  }
+}

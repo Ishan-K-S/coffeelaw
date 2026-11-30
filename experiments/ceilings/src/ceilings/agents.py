@@ -258,7 +258,8 @@ class _SimTeam:
                     {"tool": "report", "args": {"text": "My part is done."}})
         if agent.role == "reviewer":
             return {"tool": "review", "args": {"text": "The solution checks out."}}
-        if agent.role == "lead" and not agent.inbox:
+        if agent.role == "lead" and (not agent.inbox or agent.tools == ("delegate",)):
+            # (delegate is a lead's only tool until enough workers report: 3 in the own view)
             return {"tool": "delegate", "args": {"briefs": ["Work out part 1.",
                                                             "Work out part 2."]}}
         if agent.role == "author" and not agent.inbox:

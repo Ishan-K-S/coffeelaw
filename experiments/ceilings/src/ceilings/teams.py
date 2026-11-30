@@ -16,7 +16,9 @@ differ only in topology:
   A2_single_ref were (the samples of one agent are its compute, as in every arm's baseline).
 
 Every agent's first prompt holds every fact of the task: a brief is extra instruction, never a
-substitute for the facts. The team shares one token budget (ledger total tokens, checked before
+substitute for the facts. The one exception is the long-context follow-up's own view
+(prereg/design3long/PLAN.md): on padded instances, L's k-th worker and W's k-th peer are shown
+only part k of the rota and L's lead none of it, while S and S_ref still see all of it. The team shares one token budget (ledger total tokens, checked before
 each turn), and no run ends without an answer: an agent whose turns or budget run out is asked
 for its answer (or report, or review) at once, outside the budget, and the run records it as
 forced.
@@ -56,6 +58,13 @@ TOOLS = {
     "review": ('{"tool": "review", "args": {"text": "..."}}',
                "send the author your review; this ends your work"),
 }
+# The own view's delegate: what a worker is shown differs from design 3's.
+OWN_DELEGATE = ('{"tool": "delegate", "args": {"briefs": ["...", "...", "..."]}}',
+                "start one worker per brief; the k-th worker you start is shown the task, part k "
+                "of the rota and its brief, works on its own, and sends you a report")
+# Told to every agent in the own view: S and S_ref can see this from the rota's layout.
+PARTS_NOTE = ("The parts are consecutive pieces of one chain of facts, in order, and the starting "
+              "fact is in part 1.")
 TEXT_ARG = {"note": "text", "report": "text", "append_note": "text", "review": "text",
             "request_review": "solution"}
 
@@ -77,14 +86,36 @@ class TeamConfig:
     # or 4 attempts, by a fixed coin per instance: whole attempts step S_ref's spend by 2,000-5,000
     # tokens, too coarse to come within 10% of some teams (GLM's L and W, November 2026 matching).
     samples: int | float = 1
+    # What each agent is shown (the long-context follow-up, prereg/design3long/PLAN.md): "all"
+    # (design 3: every agent holds every fact) or "own" (L and W on padded instances: each worker
+    # or peer is shown only its own part of the rota, and the lead none of it).
+    view: str = "all"
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        d = asdict(self)
+        if d["view"] == "all":  # design-3 configs keep the run IDs they always had
+            del d["view"]
+        return d
+
+
+VIEWS = ("all", "own")
+OWN_VIEW_ARMS = ("L", "W")
 
 
 def team_config(arm_id: str, budget: int = 0, **kw) -> TeamConfig:
     if arm_id not in TEAM_ARMS:
         raise ValueError(f"unknown team arm {arm_id!r}; expected one of {TEAM_ARMS}")
+    view = kw.get("view", "all")
+    if view not in VIEWS:
+        raise ValueError(f"unknown view {view!r}; expected one of {VIEWS}")
+    if view == "own":
+        if arm_id not in OWN_VIEW_ARMS:
+            raise ValueError(f"only {OWN_VIEW_ARMS} take the own view (one part per agent)")
+        # one worker or peer per part, so every part is read by someone
+        from ceilings.tasks.reason import SECTIONS
+        kw = {"min_workers": SECTIONS, "max_workers": SECTIONS, "peers": SECTIONS, **kw}
+        if (kw["min_workers"], kw["max_workers"], kw["peers"]) != (SECTIONS,) * 3:
+            raise ValueError(f"the own view needs exactly {SECTIONS} workers or peers")
     cfg = TeamConfig(arm_id=arm_id, budget=budget, **kw)
     if cfg.samples != 1 and arm_id not in ("S", "S_ref"):
         raise ValueError("only S and S_ref take several attempts")
@@ -239,9 +270,30 @@ class _Team:
 
     # --- agents -----------------------------------------------------------------------------
 
-    def start(self, name: str, role: str, tools: tuple[str, ...], role_text: str) -> TeamAgent:
+    def own(self) -> bool:
+        return self.cfg.view == "own"
+
+    def view_of(self, part: int | None) -> tuple[str, dict]:
+        """The facts an agent is shown, and SimPolicy's mirror of them. `part` None: the whole
+        rota (every design-3 agent, and S and S_ref always); -1: none of it (the lead in the own
+        view); k: part k only."""
+        public = self.inst.payload.get("public", {})
+        if part is None:
+            return self.inst.shared_evidence, public
+        mirror = {"target": public["target"], "d": public["d"], "start": None, "edges": []}
+        if part < 0:
+            return "", mirror
+        mirror["edges"] = [list(e) for e in public["part_edges"][part]]
+        if part == 0:
+            mirror["start"] = public["start"]
+        return self.inst.payload["parts"][part], mirror
+
+    def start(self, name: str, role: str, tools: tuple[str, ...], role_text: str,
+              part: int | None = None) -> TeamAgent:
         cfg = self.cfg
-        lines = "\n".join(f"- {TOOLS[t][0]}: {TOOLS[t][1]}" for t in tools)
+        evidence, public = self.view_of(part)
+        tool = {**TOOLS, **({"delegate": OWN_DELEGATE} if self.own() else {})}
+        lines = "\n".join(f"- {tool[t][0]}: {tool[t][1]}" for t in tools)
         ends = "your report" if role == "worker" else "your review" if role == "reviewer" \
             else "your final answer"
         rules = (f"You work in turns. In each turn, reply with exactly one action, a JSON object, "
@@ -254,17 +306,20 @@ class _Team:
                       "teammate reads and writes counts against it, and each turn shows what is "
                       "left.")
         rules += f" If your turns or the budget run out, you will be asked for {ends} at once."
-        user = (f"Task: {self.inst.scenario}\n\n{self.inst.shared_evidence}\n\n{role_text}\n\n"
-                f"{rules}")
+        user = "\n\n".join(p for p in (f"Task: {self.inst.scenario}", evidence, role_text, rules)
+                           if p)
         messages = [{"role": "system",
                      "content": f"You are agent {name}, one member of a small team working on "
                                 "a task. Use only the information you are shown in this "
                                 "conversation."},
                     {"role": "user", "content": user}]
-        agent = TeamAgent(name, role, tools, messages, self.inst.payload.get("public", {}),
+        agent = TeamAgent(name, role, tools, messages, public,
                           self.inst.answer_space, self.inst.scenario, depth=cfg.depth)
-        self.transcript.append({"step": "start", "agent": name, "role": role,
-                                "tools": list(tools), "prompt": [dict(m) for m in messages]})
+        step = {"step": "start", "agent": name, "role": role, "tools": list(tools),
+                "prompt": [dict(m) for m in messages]}
+        if part is not None:
+            step["part"] = part  # what `ceilings check` holds the prompt to
+        self.transcript.append(step)
         return agent
 
     def turn(self, agent: TeamAgent, extra: str = "") -> dict | None:
@@ -381,8 +436,10 @@ class _Team:
         fresh conversation) and the team answer is their majority vote."""
         results = []
         for _ in range(attempts(self.cfg, self.inst.instance_id)):
+            # on padded instances S and S_ref get the same hint about the parts as own-view teams
+            hint = f" {PARTS_NOTE}" if "parts" in self.inst.payload else ""
             a = self.start("A", "solo", ("note", "submit"),
-                           "You are working on this task alone.")
+                           f"You are working on this task alone.{hint}")
             while True:
                 act = self.turn(a)
                 if act is None or act["tool"] == "submit":
@@ -393,12 +450,25 @@ class _Team:
     def lead(self) -> list:
         cfg = self.cfg
         tools = ("note", "delegate", "submit")
-        lead = self.start(
-            "A", "lead", tools,
-            f"You lead a team. Use delegate to hand parts of the work to workers, one brief per "
-            f"worker (up to {cfg.max_workers} workers in all). Until at least {cfg.min_workers} "
-            f"workers have reported, delegate is your only action; after that you may also note "
-            "and submit. Workers see the task and the brief you give them, not your working.")
+        if self.own():
+            from ceilings.tasks.reason import SECTIONS
+            lead = self.start(
+                "A", "lead", tools,
+                f"You lead a team. You are not shown the rota. It has {SECTIONS} parts, and each "
+                f"worker you start is shown one part, in the order you start them: the first "
+                f"worker part 1, the second part 2, and so on. {PARTS_NOTE} Use delegate to start the workers, "
+                f"one brief per worker ({cfg.max_workers} workers in all). Until all "
+                f"{cfg.min_workers} have reported, delegate is your only action; after that you "
+                "may also note and submit. Workers see the task, their own part of the rota and "
+                "the brief you give them, not your working.", part=-1)
+        else:
+            lead = self.start(
+                "A", "lead", tools,
+                f"You lead a team. Use delegate to hand parts of the work to workers, one brief "
+                f"per worker (up to {cfg.max_workers} workers in all). Until at least "
+                f"{cfg.min_workers} workers have reported, delegate is your only action; after "
+                "that you may also note and submit. Workers see the task and the brief you give "
+                "them, not your working.")
         # Delegate first (decided 2026-11-04): in the pilot, leads free to choose mostly worked
         # alone, so L did not test splitting. Any other action is rejected until enough reports.
         lead.tools = ("delegate",)
@@ -420,7 +490,8 @@ class _Team:
                     self.refuse(lead, "delegate", "all workers have been used.")
                     continue
                 briefs = act["args"]["briefs"][:room]
-                texts = self.run_workers(lead, NAMES[1 + used: 1 + used + len(briefs)], briefs)
+                texts = self.run_workers(lead, NAMES[1 + used: 1 + used + len(briefs)], briefs,
+                                         first_part=used)
                 used += len(briefs)
                 reports += len(texts)
                 if reports >= cfg.min_workers:
@@ -432,13 +503,25 @@ class _Team:
                     if dropped else "")
                 lead.inbox += [t for _, t in texts]
 
-    def run_workers(self, lead: TeamAgent, names: list[str],
-                    briefs: list[str]) -> list[tuple[str, str]]:
+    def run_workers(self, lead: TeamAgent, names: list[str], briefs: list[str],
+                    first_part: int = 0) -> list[tuple[str, str]]:
         """Workers run side by side: one turn each per round, so none of them can use up the
-        budget before the others start."""
+        budget before the others start. In the own view, the k-th worker the lead starts (from 0)
+        is shown part k of the rota and nothing else of it."""
         workers = []
-        for name, brief in zip(names, briefs, strict=True):
+        for j, (name, brief) in enumerate(zip(names, briefs, strict=True)):
             brief = self.deliver("brief", lead.name, [name], brief)
+            if self.own():
+                from ceilings.tasks.reason import SECTIONS
+                k = first_part + j
+                workers.append(self.start(
+                    name, "worker", ("note", "report"),
+                    f"You are a worker. You are shown part {k + 1} of the rota's {SECTIONS} "
+                    f"parts; other workers are shown the others. {PARTS_NOTE} The lead, who is "
+                    f"not shown the "
+                    f"rota, gave you this brief:\n{brief}\n\nWork on it and send the lead a "
+                    f"report. The lead sees only your report, not your working.", part=k))
+                continue
             workers.append(self.start(
                 name, "worker", ("note", "report"),
                 f"You are a worker. The lead gave you this brief:\n{brief}\n\nWork on it and "
@@ -466,7 +549,14 @@ class _Team:
                 + ("The team's shared notes are shown at the start of each turn. " if shared else
                    "You cannot see each other's work. ")
                 + "The team's answer is the majority of the teammates' final answers.")
-        peers = [self.start(n, "peer", tools, text) for n in NAMES[: cfg.peers]]
+        if self.own():
+            from ceilings.tasks.reason import SECTIONS
+            peers = [self.start(
+                n, "peer", tools,
+                f"{text} You are shown part {k + 1} of the rota's {SECTIONS} parts; each teammate "
+                f"is shown a different part. {PARTS_NOTE}", part=k) for k, n in enumerate(NAMES[: cfg.peers])]
+        else:
+            peers = [self.start(n, "peer", tools, text) for n in NAMES[: cfg.peers]]
         board: list[tuple[str, str]] = []
         results = {}
         rnd = 0
@@ -555,6 +645,11 @@ class _Team:
             "actions_from_reasoning": self.recovered,
             "refused_actions": self.refused,
         }
+        if self.own():
+            summary["view"] = "own"
+            # parts some agent was shown: 3 unless L's lead ran out before starting every worker
+            summary["parts_read"] = len({s["part"] for s in self.transcript
+                                         if s["step"] == "start" and s.get("part", -1) >= 0})
         return TeamOutcome(final, mean, [r.final_answer for r in results], refusal,
                            all(r.valid for r in results), self.ledger, self.transcript,
                            self.request_ids, team=summary)
@@ -563,6 +658,8 @@ class _Team:
 def run_team_arm(inst: TaskInstance, cfg: TeamConfig, policy: Policy, seed: int) -> TeamOutcome:
     if inst.family_id != "reason":
         raise ValueError("design-3 team arms run on the reason family only")
+    if cfg.view == "own" and "parts" not in inst.payload:
+        raise ValueError("the own view needs padded sections instances (reason.generate pad > 0)")
     return _Team(inst, cfg, policy, seed).run()
 
 

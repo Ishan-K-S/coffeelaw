@@ -69,6 +69,15 @@ def _combine(per_model: dict[str, str]) -> str:
     return "not evaluable" if not evaluable else "inconclusive"
 
 
+def in_view(record: dict, table: dict) -> bool:
+    """A team run belongs to the matching table's view (the long-context follow-up's L and W run in
+    the own view; S and S_ref always see everything): a run in another view is left out, so stray
+    all-view runs in a follow-up root can't stand in for its own-view ones."""
+    if record["arm_id"] in ("S", "S_ref"):
+        return record["team"].get("view", "all") == "all"
+    return record["team"].get("view", "all") == table.get("view", "all")
+
+
 def team_tests(records: list[dict], tables: dict[str, dict]) -> dict:
     """Paired tests of every team arm against its S_ref, per model, and the H5a/H5b verdicts."""
     rows, h5a, h5b = [], {}, {}
@@ -76,7 +85,7 @@ def team_tests(records: list[dict], tables: dict[str, dict]) -> dict:
         # the matching instances chose the S_ref strengths, so they never enter the tests
         held = set(table.get("instances", []))
         recs = [r for r in records if r["model_id"] == model and r.get("team")
-                and r["instance_id"] not in held]
+                and r["instance_id"] not in held and in_view(r, table)]
         ref = {(strength_of(r["team"]), r["instance_id"]): float(r["correct"])
                for r in recs if r["arm_id"] == "S_ref"}
         tokens = {(r["arm_id"] if r["arm_id"] != "S_ref" else strength_of(r["team"]),
@@ -122,10 +131,17 @@ def team_tests(records: list[dict], tables: dict[str, dict]) -> dict:
             else:
                 h5b[model] = "inconclusive"
         rows += model_rows
-    return {"tests": rows,
-            "H5a": {"verdict": _combine(h5a), "per_model": h5a},
-            "H5b": {"verdict": _combine(h5b), "per_model": h5b},
-            "alpha": ALPHA, "margin": MARGIN, "min_models": MIN_MODELS}
+    out = {"tests": rows,
+           "H5a": {"verdict": _combine(h5a), "per_model": h5a},
+           "H5b": {"verdict": _combine(h5b), "per_model": h5b},
+           "alpha": ALPHA, "margin": MARGIN, "min_models": MIN_MODELS}
+    if len(tables) == 1:
+        # one model can't meet MIN_MODELS (the long-context follow-up runs one): its own verdict is
+        # the result, labelled as a single-model one
+        (model,) = tables
+        for h, per in (("H5a", h5a), ("H5b", h5b)):
+            out[h]["single_model_verdict"] = per.get(model, "not evaluable")
+    return out
 
 
 def chain_shifts(public: dict) -> dict[str, str]:
@@ -146,7 +162,8 @@ def claims(text: str, people: set[str]) -> list[tuple[str, str]]:
 
 
 def mechanism(records: list[dict], index: dict, tests: list[dict],
-              held: dict[str, set] | None = None) -> list[dict]:
+              held: dict[str, set] | None = None,
+              tables: dict[str, dict] | None = None) -> list[dict]:
     """H5c: per model and team arm, how teammates' claims about the target fared. `held` maps a
     model to its matching instances, which are left out here as in the tests."""
     deficit = {(t["model"], t["arm"]): t["ref_acc"] - t["team_acc"] for t in tests}
@@ -156,6 +173,8 @@ def mechanism(records: list[dict], index: dict, tests: list[dict],
         if r["arm_id"] not in TEAM_ORDER or not r.get("transcript_ref"):
             continue
         if r["instance_id"] in held.get(r["model_id"], ()):
+            continue
+        if tables and r["model_id"] in tables and not in_view(r, tables[r["model_id"]]):
             continue
         inst = index.get(r["instance_id"])
         ref = Path(r["transcript_ref"])
@@ -200,5 +219,5 @@ def spearman(rows: list[dict]) -> dict | None:
     return {"rho": float(rho), "p": float(p), "cells": len(pts)}
 
 
-__all__ = ["team_tests", "mechanism", "spearman", "chain_shifts", "claims", "strength_of",
+__all__ = ["team_tests", "in_view", "mechanism", "spearman", "chain_shifts", "claims", "strength_of",
            "not_better_p"]

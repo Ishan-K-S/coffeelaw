@@ -135,40 +135,79 @@ def cmd_team_run(a) -> int:
     from ceilings.team_match import load_table
     from ceilings.teams import ref_config, team_config
 
+    err = _follow_up_error(a, {"S", "L", "W"})
+    if err:
+        print(f"error: {err}", file=sys.stderr)
+        return 2
     policy = _policy(a)
-    insts = tasks.generate_many("reason", a.n, a.split, a.seed, d=a.d, layout="sections")
+    insts = tasks.generate_many("reason", a.n, a.split, a.seed, d=a.d, layout="sections",
+                                **_pad(a))
     tasks.save_instances(insts, Path(a.root))  # `ceilings check` reads them back
     arm_ids = a.arms.split(",")
-    cells = [Cell(inst, team_config(arm, a.budget, max_turns=a.max_turns))
+    cells = [Cell(inst, team_config(arm, a.budget, max_turns=a.max_turns, **_view(a, arm)))
              for arm in arm_ids for inst in insts]
     if a.with_refs:
         table = load_table(a.root, policy.model_id)
-        made = (table["difficulty"].get("d"), table["budget"], table["max_turns"])
-        if made != (a.d, a.budget, a.max_turns):
-            print(f"error: the S_ref table was matched at d, budget, max_turns = {made}, not "
-                  f"{(a.d, a.budget, a.max_turns)}", file=sys.stderr)
+        made = (table["difficulty"].get("d"), table["difficulty"].get("pad", 0), table["budget"],
+                table["max_turns"], table.get("view", "all"))
+        want = (a.d, a.pad, a.budget, a.max_turns, a.view)
+        if made != want:
+            print(f"error: the S_ref table was matched at d, pad, budget, max_turns, view = "
+                  f"{made}, not {want}", file=sys.stderr)
             return 2
         strengths = sorted({table["arms"][arm]["strength"] for arm in arm_ids
                             if arm in table["arms"]})
         cells += [Cell(inst, ref_config(st, a.budget, max_turns=a.max_turns))
                   for st in strengths for inst in insts]
     new = run_grid(cells, policy, a.root, a.max_cost, require_frozen=a.require_frozen,
-                   concurrency=a.concurrency, progress=_progress(f"reason d={a.d}"))
+                   concurrency=a.concurrency, progress=_progress(f"reason d={a.d}"),
+                   prereg_dir=a.prereg_dir)
     print(f"new runs: {len(new)}")
     return 0
 
 
+def _pad(a) -> dict:
+    return {"pad": a.pad} if a.pad else {}
+
+
+def _view(a, arm: str) -> dict:
+    """The own view applies to L and W only; S and S_ref always see the whole rota."""
+    from ceilings.teams import OWN_VIEW_ARMS
+    return {"view": a.view} if a.view != "all" and arm in OWN_VIEW_ARMS else {}
+
+
+def _follow_up_error(a, allowed: set[str]) -> str | None:
+    """The long-context follow-up's guard rails: the own view runs only the arms the plan names
+    (so no unplanned runs reach its root), and padded runs must record the follow-up's
+    pre-registration, not the default folder's."""
+    arms = set(a.arms.split(","))
+    if a.view == "own" and not arms <= allowed:
+        return f"--view own runs only {sorted(allowed)}, not {sorted(arms - allowed)}"
+    if (a.pad or a.view != "all") and not a.prereg_dir:
+        return "padded or own-view runs need --prereg-dir (prereg/design3long)"
+    return None
+
+
 def cmd_team_match(a) -> int:
     """Match S_ref (one agent, deeper reasoning, then several attempts) to each team's spend."""
-    from ceilings.team_match import match
+    from ceilings.team_match import FOLLOW_UP_LADDER, match
     from ceilings.teams import team_config
 
+    err = _follow_up_error(a, {"L", "W"})
+    if err:
+        print(f"error: {err}", file=sys.stderr)
+        return 2
+    if a.require_frozen:
+        prereg.check_hash(a.prereg_dir or prereg.PREREG_DIR)
     policy = _policy(a)
-    insts = tasks.generate_many("reason", a.n, a.split, a.seed, d=a.d, layout="sections")
+    insts = tasks.generate_many("reason", a.n, a.split, a.seed, d=a.d, layout="sections",
+                                **_pad(a))
     tasks.save_instances(insts, Path(a.root))
-    teams = {arm: team_config(arm, a.budget, max_turns=a.max_turns) for arm in a.arms.split(",")}
+    teams = {arm: team_config(arm, a.budget, max_turns=a.max_turns, **_view(a, arm))
+             for arm in a.arms.split(",")}
     table = match(policy, insts, teams, a.root, a.max_cost, a.concurrency,
-                  progress=_progress(f"match d={a.d}"))
+                  progress=_progress(f"match d={a.d}"), prereg_dir=a.prereg_dir,
+                  ladder=FOLLOW_UP_LADDER if a.pad else None)
     for arm, e in table["arms"].items():
         print(f"{arm}: team {e['target_tokens']:.0f} tokens -> S_ref {e['strength']} "
               f"{e['ref_tokens']:.0f} ({e['gap']:+.0%}{'' if e['matched'] else ', UNMATCHED'})")
@@ -193,7 +232,7 @@ def cmd_team_analyze(a) -> int:
     records = load_runs(a.root)
     res = team_tests(records, tables)
     mech = mechanism(records, load_instances_index(a.root), res["tests"],
-                     {m: set(t.get("instances", [])) for m, t in tables.items()})
+                     {m: set(t.get("instances", [])) for m, t in tables.items()}, tables)
     res["H5c"] = {"cells": mech, "spearman": spearman(mech)}
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -206,7 +245,13 @@ def cmd_team_analyze(a) -> int:
               f"{t['ref_acc']:.3f}, diff {t['diff']:+.3f} (n {t['n']}, S_ref spends "
               f"{t['realized_cost_gap']:+.0%} here){flag}")
     for h in ("H5a", "H5b"):
-        print(f"{h}: {res[h]['verdict']} {res[h]['per_model']}")
+        one = res[h].get("single_model_verdict")
+        print(f"{h}: {res[h]['verdict']} {res[h]['per_model']}"
+              + (f"; single-model verdict: {one}" if one else ""))
+    hashes = {r.get("prereg_hash") for r in records if r.get("team")}
+    if len(hashes) > 1:
+        print(f"warning: team runs here record {len(hashes)} pre-registration hashes",
+              file=sys.stderr)
     print(f"H5c: {res['H5c']['spearman']}")
     return 0
 
@@ -347,7 +392,8 @@ def cmd_numbers(a) -> int:
 
 
 def cmd_prereg(a) -> int:
-    print(prereg.freeze() if a.action == "freeze" else prereg.check_hash())
+    d = Path(a.prereg_dir) if a.prereg_dir else prereg.PREREG_DIR
+    print(prereg.freeze(d / "config.json", d) if a.action == "freeze" else prereg.check_hash(d))
     return 0
 
 
@@ -417,6 +463,15 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--require-frozen", action="store_true")
     r.set_defaults(fn=cmd_run)
 
+    def team_follow_up_opts(p) -> None:
+        # the long-context follow-up (prereg/design3long/PLAN.md)
+        p.add_argument("--pad", type=int, default=0,
+                       help="padding lines per part of the rota (0: design 3's instances)")
+        p.add_argument("--view", default="all", choices=["all", "own"],
+                       help="own: each L worker and W peer is shown only its part (L, W only)")
+        p.add_argument("--prereg-dir", default=None,
+                       help="pre-registration folder whose hash the runs record (default prereg)")
+
     tr = sub.add_parser("team-run", help="arm design 3: agent teams (prereg/DESIGN3_PLAN.md)")
     model_opt(tr)
     conc_opt(tr)
@@ -433,6 +488,7 @@ def build_parser() -> argparse.ArgumentParser:
     tr.add_argument("--require-frozen", action="store_true")
     tr.add_argument("--with-refs", action="store_true",
                     help="also run each team's matched S_ref (from `team-match`)")
+    team_follow_up_opts(tr)
     tr.set_defaults(fn=cmd_team_run)
 
     ta = sub.add_parser("team-analyze", help="arm design 3: H5a-H5c against matched S_ref")
@@ -453,6 +509,8 @@ def build_parser() -> argparse.ArgumentParser:
     tm.add_argument("--seed", type=int, default=10_000_000,
                     help="first seed of the matching instances (apart from the main grid's)")
     tm.add_argument("--max-cost", type=float, default=None)
+    tm.add_argument("--require-frozen", action="store_true")
+    team_follow_up_opts(tm)
     tm.set_defaults(fn=cmd_team_match)
 
     s = sub.add_parser("sweep", help="H6 (tool calls) and H7 (message bits) sweeps")
@@ -505,6 +563,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     pg = sub.add_parser("prereg", help="freeze or check the pre-registration")
     pg.add_argument("action", choices=["freeze", "check"])
+    pg.add_argument("--prereg-dir", default=None,
+                    help="folder to freeze or check (default prereg)")
     pg.set_defaults(fn=cmd_prereg)
     return p
 

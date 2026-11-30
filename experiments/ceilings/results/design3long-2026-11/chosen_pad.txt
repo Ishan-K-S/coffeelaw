@@ -1,0 +1,1 @@
+chosen pad: 20 lines per part (pad 20: 0.46 (n = 50), pad 40: 0.24 (n = 50), pad 80: 0.30 (n = 50); rule: largest pad with S accuracy in 0.35-0.85, else largest with accuracy >= 0.35, else 20; prereg/design3long/PLAN.md)

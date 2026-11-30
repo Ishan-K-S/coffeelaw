@@ -145,6 +145,7 @@ def run_grid(
     save_transcripts: bool = True,
     concurrency: int = 1,
     progress: Callable[[int, int], None] | None = None,
+    prereg_dir: Path | str | None = None,
 ) -> list[RunRecord]:
     """Run every cell not already on disk; append records as JSONL; return the new records.
 
@@ -152,7 +153,8 @@ def run_grid(
     still written one at a time, and the spending cap is checked after every completed run.
     """
     root = Path(root)
-    prereg_hash = prereg.check_hash() if require_frozen else prereg.current_hash()
+    pdir = prereg_dir or prereg.PREREG_DIR
+    prereg_hash = prereg.check_hash(pdir) if require_frozen else prereg.current_hash(pdir)
     done: dict[Path, set[str]] = {}
     todo: list[tuple[Cell, Path]] = []
     for cell in cells:

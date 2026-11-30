@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 ArmId = Literal["baseline", "E", "K", "M", "A1", "A2", "A2_single_ref", "P1", "P2", "E+K", "M+K",
                 "S", "L", "W", "R", "W0", "S_ref"]  # the last six: arm design 3 (ceilings.teams)
 DeltaLevel = Literal["small", "medium", "large"]
-Split = Literal["calibration", "main", "heldout_blind", "design3"]
+Split = Literal["calibration", "main", "heldout_blind", "design3", "design3long"]
 
 
 def content_hash(obj: Any) -> str:
