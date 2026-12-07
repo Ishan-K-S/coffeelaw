@@ -1,0 +1,105 @@
+{
+  "study": "Design 3 long-context follow-up: agent teams that split a padded rota, against one agent matched to their spend",
+  "plan": "prereg/design3long/PLAN.md",
+  "status": "follow-up designed after design 3's results; frozen before any of its own runs",
+  "decided": "2026-11-29, by the researcher",
+  "arm_design": 3,
+  "root": "data/design3long",
+  "model": {
+    "id": "openai/gpt-4o-mini",
+    "provider": "OpenAI, no fallbacks (configs/openrouter.json)",
+    "temperature": 0.7,
+    "schema": "json_schema",
+    "cli_id": "openai/openai/gpt-4o-mini"
+  },
+  "task": {
+    "family": "reason",
+    "layout": "sections",
+    "d": 6,
+    "parts": 3,
+    "padding": "pad lines per part from reason._PAD_TEMPLATES, own random stream; chain and answer as the unpadded instance",
+    "split": "design3long",
+    "seeds": {
+      "main": 0,
+      "matching": 10000000,
+      "pilot": 20000000
+    }
+  },
+  "arms": {
+    "S": "one agent, whole rota",
+    "L": "lead shown none of the rota; exactly 3 workers, the k-th shown only part k",
+    "W": "3 peers, peer k shown only part k, shared notes, majority vote",
+    "S_ref": "one agent, whole rota, matched to each team's mean total tokens",
+    "not_run": [
+      "R",
+      "W0"
+    ],
+    "note": "every agent on padded instances, S and S_ref included, is told the parts are consecutive pieces of one chain, starting fact in part 1",
+    "team_size": "W has 3 peers (design 3: 4); L must start exactly 3 workers (design 3: at least 2)"
+  },
+  "settings": {
+    "budget_tokens": 64000,
+    "max_turns": 6,
+    "depth": "medium",
+    "reply_tokens": 1200,
+    "report_tokens": 300
+  },
+  "padding_rule": {
+    "candidates": [
+      20,
+      40,
+      80
+    ],
+    "pilot_n": 50,
+    "arm": "S",
+    "choose": "largest pad with S accuracy in [0.35, 0.85]; else largest with accuracy >= 0.35; else 20",
+    "record": "results/design3long-2026-11/chosen_pad.txt",
+    "budget_tokens": 64000,
+    "max_turns": 6
+  },
+  "matching": {
+    "n": 20,
+    "ladder": "team_match.FOLLOW_UP_LADDER: 'low' (no reasoning stage), then design 3's LADDER, with half and tenth rungs",
+    "tolerance": 0.1,
+    "arms": [
+      "L",
+      "W"
+    ],
+    "unmatched": "reported with its gap against the nearest rung, labelled, left out of the verdicts"
+  },
+  "main": {
+    "n": 300,
+    "arms": [
+      "S",
+      "L",
+      "W",
+      "S_ref for L",
+      "S_ref for W"
+    ]
+  },
+  "analysis": {
+    "alpha": 0.05,
+    "margin": 0.05,
+    "H5a": "no team beats its S_ref: exact one-sided McNemar superiority, Holm across the 2 teams; supported if every team's one-sided not-better test rejects",
+    "H5b": "each team within +/-0.05 of its S_ref: Newcombe paired TOST; contradicted if a 95% interval lies wholly outside",
+    "min_models": "1 model only; the result is single_model_verdict, labelled a single-model follow-up",
+    "descriptive": [
+      "team vs unmatched S (paired exact McNemar, Holm across 2)",
+      "tokens and dollars per correct answer",
+      "median time per task",
+      "H5c accepted share"
+    ],
+    "prediction": "each team's diff vs S_ref is above the same team type's on GPT-4o-mini in design 3 (L -0.083, W -0.033); cross-design, descriptive"
+  },
+  "integrity": {
+    "checks": "ceilings check passes, including facts_in_view",
+    "spend_caps_usd": {
+      "pilot": 3,
+      "matching": 6,
+      "main": 18
+    },
+    "quality": "parts_unread reported, warning above 0.10"
+  },
+  "pilot_root": "data/design3long-pilot",
+  "plan_sha256": "4686929d070f58ec5919384141a94dc1b7636a5fb70c1803cff70e6c0c9e2d56"
+}

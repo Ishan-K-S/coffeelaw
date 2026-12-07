@@ -1,0 +1,90 @@
+{
+  "tests": [
+    {
+      "model": "openai/openai/gpt-4o-mini",
+      "arm": "L",
+      "ref": "max:3",
+      "n": 300,
+      "team_acc": 0.3,
+      "ref_acc": 0.36,
+      "diff": -0.06,
+      "ci95": [
+        -0.13450139523900398,
+        0.015438824500147663
+      ],
+      "matched": true,
+      "cost_gap": 0.0812971830546545,
+      "realized_cost_gap": -0.06095052245535837,
+      "p_superiority": 0.9498171492512693,
+      "p_not_better": 0.002084985387454358,
+      "p_tost": 1.0,
+      "p_superiority_holm": 1.0,
+      "p_not_better_holm": 0.002084985387454358,
+      "p_tost_holm": 1.0
+    },
+    {
+      "model": "openai/openai/gpt-4o-mini",
+      "arm": "W",
+      "ref": "max:4",
+      "n": 300,
+      "team_acc": 0.23666666666666666,
+      "ref_acc": 0.39,
+      "diff": -0.15333333333333335,
+      "ci95": [
+        -0.22510671537238933,
+        -0.07927776515427289
+      ],
+      "matched": true,
+      "cost_gap": 0.05521653558060868,
+      "realized_cost_gap": 0.032242949577195645,
+      "p_superiority": 0.9999821321267318,
+      "p_not_better": 3.561794600951493e-08,
+      "p_tost": 1.0,
+      "p_superiority_holm": 1.0,
+      "p_not_better_holm": 7.123589201902986e-08,
+      "p_tost_holm": 1.0
+    }
+  ],
+  "H5a": {
+    "verdict": "inconclusive",
+    "per_model": {
+      "openai/openai/gpt-4o-mini": "supported"
+    },
+    "single_model_verdict": "supported"
+  },
+  "H5b": {
+    "verdict": "inconclusive",
+    "per_model": {
+      "openai/openai/gpt-4o-mini": "contradicted"
+    },
+    "single_model_verdict": "contradicted"
+  },
+  "alpha": 0.05,
+  "margin": 0.05,
+  "min_models": 2,
+  "H5c": {
+    "cells": [
+      {
+        "model": "openai/openai/gpt-4o-mini",
+        "arm": "L",
+        "texts": 899,
+        "coverage": 0.28698553948832034,
+        "claim_accuracy": 0.5649913344887348,
+        "wrong_target_texts": 83,
+        "accepted_share": 0.8554216867469879,
+        "deficit": 0.06
+      },
+      {
+        "model": "openai/openai/gpt-4o-mini",
+        "arm": "W",
+        "texts": 718,
+        "coverage": 0.25069637883008355,
+        "claim_accuracy": 0.3230452674897119,
+        "wrong_target_texts": 109,
+        "accepted_share": 0.908256880733945,
+        "deficit": 0.15333333333333335
+      }
+    ],
+    "spearman": null
+  }
+}

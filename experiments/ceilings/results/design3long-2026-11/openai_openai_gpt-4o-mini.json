@@ -1,0 +1,79 @@
+{
+  "model_id": "openai/openai/gpt-4o-mini",
+  "instances": [
+    "1c470a4d76487d7b38bc1fa7a44549548678a332cfff0fedb7d50c0a05d58b11",
+    "52ac70348f3b4e0883d58318f3070b7b752a822ca3a14fcba35658ec2b9365e7",
+    "8f80ab6b147ef4091cf16aa3534d9eae88d2d1899473e0953f710b307d31fc6a",
+    "e450b10c4f930cf5b2b9cc5c0e84a9a4f8a47b6db35fbd06050602357e75d4cb",
+    "fe5a79802bcab4d0b310848284ac0d9d56cf957ac7f47a08bb837f8606d741dd",
+    "a72924687b283a3cb071123e528c7e5a55849c2ec530eade3df092b8745c0619",
+    "2743863d409d0d11e30deb3416d1875e9fd45fb2025a162fc2f6aa33b23d51dd",
+    "5b1bc4d432480f75b22ea83ae8ea57b7d00ef1375e5f177d28cddef4ddb21bbf",
+    "fcac8fbef72aded7cc0534abd2d92edba76b5bc0f3c38c906b58d1aab09eae09",
+    "adeaf0fe8150466835c427ae77e073936f632e28b7495fab26a2335dcf39bdd5",
+    "55923a9112197d1100da8ba2ddcc1f6d51f827ec62a93774b552a516dae2c56f",
+    "275047851ea90ea46d538447aea11422d47c6055719f900abb631a05fc166ace",
+    "e2704d8535dd4d397afc2ee018703edbd78dbe78e6a43d5323e58cb017920ae8",
+    "00828412bf51bf648f897e827650bd1465fe1181a03cf634ab72c50c9cf76508",
+    "a587630c867d1b4c7ca3c08e553d6f3c51287a71a5ed315c282896df105833ac",
+    "e89e8758d8bb2d3f4b15ab1baea382859226f0c72ee0f6512aa78613d0f3465f",
+    "0c9b6d4fde6764a1477e2092144d8255fead1c07b345706f5986d973de5e906d",
+    "ab766390e504f4bb73cec2c749bc43c885a9327847ce6c9780d33590ebb663df",
+    "9d46628b4395033af16d95fcc062b4d06b161ff9fca241dc679ba05a367885f5",
+    "ebfca99e826209f69f585a5b3d87acca64ce81adc56efb93f562907295d1b1e9"
+  ],
+  "difficulty": {
+    "d": 6,
+    "layout": "sections",
+    "pad": 20
+  },
+  "budget": 64000,
+  "max_turns": 6,
+  "tolerance": 0.1,
+  "ladder_tokens": {
+    "low": 6868.15,
+    "medium": 8168.05,
+    "high": 9209.55,
+    "xhigh": 8609.2,
+    "max": 8759.55,
+    "max:2": 18064.7,
+    "max:3": 27729.65,
+    "max:4": 35197.75,
+    "max:5": 43370.15
+  },
+  "arms": {
+    "L": {
+      "target_tokens": 25644.8,
+      "strength": "max:3",
+      "ref_tokens": 27729.65,
+      "gap": 0.0812971830546545,
+      "matched": true
+    },
+    "W": {
+      "target_tokens": 33355.95,
+      "strength": "max:4",
+      "ref_tokens": 35197.75,
+      "gap": 0.05521653558060868,
+      "matched": true
+    }
+  },
+  "dollars": 0.789695,
+  "view": "own",
+  "ladder": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+    "max:2",
+    "max:3",
+    "max:4",
+    "max:5",
+    "max:6",
+    "max:7",
+    "max:8",
+    "max:10",
+    "max:12",
+    "max:16"
+  ]
+}
